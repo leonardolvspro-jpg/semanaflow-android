@@ -1,3 +1,6 @@
 -keepattributes *Annotation*
 -keep class kotlinx.serialization.** { *; }
 -keep class com.semanaflow.app.mcp.** { *; }
+-keep class com.semanaflow.app.data.model.** { *; }
+-keep class com.semanaflow.app.widget.** { *; }
+-dontwarn java.lang.management.**

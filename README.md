@@ -1,5 +1,7 @@
 # SemanaFlow (Android)
 
+> **[Baixar SemanaFlow-v1.0.0.apk (2,3 MB)](https://github.com/leonardolvspro-jpg/semanaflow-android/raw/main/releases/SemanaFlow-v1.0.0.apk)** — instale direto no seu celular Android (Android 8.0+).
+
 App Android nativo de calendário (**Kotlin + Jetpack Compose + Material 3 + Jetpack Glance**) com:
 
 - **Integração nativa com Google Agenda (`CalendarContract`)**: lê automaticamente todas as contas Google sincronizadas no aparelho (sem precisar configurar OAuth/Google Cloud), expande eventos recorrentes, permite escolher quais agendas exibir e criar novos compromissos.

@@ -16,20 +16,30 @@ object WidgetActionParams {
     val RESET_OFFSET = ActionParameters.Key<Boolean>("reset_offset")
 }
 
-private suspend fun resolveWidgetTarget(context: Context, glanceId: GlanceId): Pair<Boolean, String> {
-    val manager = GlanceAppWidgetManager(context.applicationContext)
-    val isGridWidget = runCatching {
-        manager.getGlanceIds(SemanaFlowWeekGridWidget::class.java).contains(glanceId)
-    }.getOrDefault(false)
-    val defaultMode = if (isGridWidget) WidgetStateKeys.MODE_WEEK_GRID else WidgetStateKeys.MODE_TODAY
-    return isGridWidget to defaultMode
+private enum class WidgetKind(val defaultMode: String) {
+    MAIN(WidgetStateKeys.MODE_TODAY),
+    WEEK_GRID(WidgetStateKeys.MODE_WEEK_GRID),
+    COMBO(WidgetStateKeys.MODE_WEEK_COMBO)
 }
 
-private suspend fun updateWidgetByKind(context: Context, glanceId: GlanceId, isGridWidget: Boolean) {
-    if (isGridWidget) {
-        SemanaFlowWeekGridWidget().update(context, glanceId)
-    } else {
-        SemanaFlowWidget().update(context, glanceId)
+private suspend fun resolveWidgetKind(context: Context, glanceId: GlanceId): WidgetKind {
+    val manager = GlanceAppWidgetManager(context.applicationContext)
+    val isCombo = runCatching {
+        manager.getGlanceIds(SemanaFlowComboWidget::class.java).contains(glanceId)
+    }.getOrDefault(false)
+    if (isCombo) return WidgetKind.COMBO
+
+    val isGrid = runCatching {
+        manager.getGlanceIds(SemanaFlowWeekGridWidget::class.java).contains(glanceId)
+    }.getOrDefault(false)
+    return if (isGrid) WidgetKind.WEEK_GRID else WidgetKind.MAIN
+}
+
+private suspend fun updateWidgetByKind(context: Context, glanceId: GlanceId, kind: WidgetKind) {
+    when (kind) {
+        WidgetKind.COMBO -> SemanaFlowComboWidget().update(context, glanceId)
+        WidgetKind.WEEK_GRID -> SemanaFlowWeekGridWidget().update(context, glanceId)
+        WidgetKind.MAIN -> SemanaFlowWidget().update(context, glanceId)
     }
 }
 
@@ -55,7 +65,7 @@ class ShiftOffsetAction : ActionCallback {
     ) {
         val delta = parameters[WidgetActionParams.OFFSET_DELTA] ?: 0
         val reset = parameters[WidgetActionParams.RESET_OFFSET] ?: false
-        val (isGridWidget, _) = resolveWidgetTarget(context, glanceId)
+        val kind = resolveWidgetKind(context, glanceId)
         updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
             prefs.toMutablePreferences().apply {
                 val current = this[WidgetStateKeys.OFFSET] ?: 0
@@ -63,7 +73,7 @@ class ShiftOffsetAction : ActionCallback {
                 this[WidgetStateKeys.REFRESH_STAMP] = System.currentTimeMillis()
             }
         }
-        updateWidgetByKind(context, glanceId, isGridWidget)
+        updateWidgetByKind(context, glanceId, kind)
     }
 }
 
@@ -73,16 +83,34 @@ class ToggleModeAction : ActionCallback {
         glanceId: GlanceId,
         parameters: ActionParameters
     ) {
-        val (isGridWidget, defaultMode) = resolveWidgetTarget(context, glanceId)
+        val kind = resolveWidgetKind(context, glanceId)
         updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
             prefs.toMutablePreferences().apply {
-                val current = this[WidgetStateKeys.MODE] ?: defaultMode
+                val current = this[WidgetStateKeys.MODE] ?: kind.defaultMode
                 this[WidgetStateKeys.MODE] = WidgetStateKeys.nextMode(current)
                 this[WidgetStateKeys.OFFSET] = 0
                 this[WidgetStateKeys.REFRESH_STAMP] = System.currentTimeMillis()
             }
         }
-        updateWidgetByKind(context, glanceId, isGridWidget)
+        updateWidgetByKind(context, glanceId, kind)
+    }
+}
+
+class CycleTaskFilterAction : ActionCallback {
+    override suspend fun onAction(
+        context: Context,
+        glanceId: GlanceId,
+        parameters: ActionParameters
+    ) {
+        val kind = resolveWidgetKind(context, glanceId)
+        updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+            prefs.toMutablePreferences().apply {
+                val current = this[WidgetStateKeys.TASK_FILTER] ?: WidgetStateKeys.TASK_FILTER_ALL
+                this[WidgetStateKeys.TASK_FILTER] = WidgetStateKeys.nextTaskFilter(current)
+                this[WidgetStateKeys.REFRESH_STAMP] = System.currentTimeMillis()
+            }
+        }
+        updateWidgetByKind(context, glanceId, kind)
     }
 }
 
@@ -92,12 +120,12 @@ class RefreshWidgetAction : ActionCallback {
         glanceId: GlanceId,
         parameters: ActionParameters
     ) {
-        val (isGridWidget, _) = resolveWidgetTarget(context, glanceId)
+        val kind = resolveWidgetKind(context, glanceId)
         updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
             prefs.toMutablePreferences().apply {
                 this[WidgetStateKeys.REFRESH_STAMP] = System.currentTimeMillis()
             }
         }
-        updateWidgetByKind(context, glanceId, isGridWidget)
+        updateWidgetByKind(context, glanceId, kind)
     }
 }

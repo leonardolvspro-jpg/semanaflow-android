@@ -13,25 +13,21 @@ object WidgetRefreshHelper {
             val manager = GlanceAppWidgetManager(appContext)
             val stamp = System.currentTimeMillis()
 
-            val mainIds = manager.getGlanceIds(SemanaFlowWidget::class.java)
-            mainIds.forEach { glanceId ->
-                updateAppWidgetState(appContext, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-                    prefs.toMutablePreferences().apply {
-                        this[WidgetStateKeys.REFRESH_STAMP] = stamp
+            listOf(
+                SemanaFlowWidget::class.java to SemanaFlowWidget(),
+                SemanaFlowWeekGridWidget::class.java to SemanaFlowWeekGridWidget(),
+                SemanaFlowComboWidget::class.java to SemanaFlowComboWidget()
+            ).forEach { (clazz, widget) ->
+                val ids = manager.getGlanceIds(clazz)
+                ids.forEach { glanceId ->
+                    updateAppWidgetState(appContext, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                        prefs.toMutablePreferences().apply {
+                            this[WidgetStateKeys.REFRESH_STAMP] = stamp
+                        }
                     }
                 }
+                widget.updateAll(appContext)
             }
-            SemanaFlowWidget().updateAll(appContext)
-
-            val gridIds = manager.getGlanceIds(SemanaFlowWeekGridWidget::class.java)
-            gridIds.forEach { glanceId ->
-                updateAppWidgetState(appContext, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-                    prefs.toMutablePreferences().apply {
-                        this[WidgetStateKeys.REFRESH_STAMP] = stamp
-                    }
-                }
-            }
-            SemanaFlowWeekGridWidget().updateAll(appContext)
         }
     }
 }

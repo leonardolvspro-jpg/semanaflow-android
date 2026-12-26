@@ -8,3 +8,9 @@ class SemanaFlowWeekGridWidget : SemanaFlowWidget(defaultMode = WidgetStateKeys.
 class SemanaFlowWeekGridWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = SemanaFlowWeekGridWidget()
 }
+
+class SemanaFlowComboWidget : SemanaFlowWidget(defaultMode = WidgetStateKeys.MODE_WEEK_COMBO)
+
+class SemanaFlowComboWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = SemanaFlowComboWidget()
+}

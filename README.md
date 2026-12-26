@@ -10,8 +10,9 @@ App Android nativo de calendário (**Kotlin + Jetpack Compose + Material 3 + Jet
 - **Widgets Interativos (`Jetpack Glance`)**:
   - Marcar tarefas como concluídas direto da tela inicial
   - Navegar entre dias/semanas (`‹`, `Hoje`, `›`) e atualizar (`↻`)
-  - Alternar entre **Hoje + Tarefas**, **Lista da Semana** e **Grade Semanal** (7 colunas Seg–Dom com linha horizontal do cabeçalho, divisórias verticais, feriados/domingos em vermelho, destaque circular no dia atual e blocos coloridos de eventos e tarefas)
-  - Widget dedicado **SemanaFlow · Grade Semanal** que já abre direto na visão em grade
+  - Alternar entre **Hoje + Tarefas**, **Lista da Semana**, **Grade Semanal** (7 colunas Seg–Dom com linhas horizontais e verticais alinhadas) e **Semana & Tarefas** (grade semanal em cima + aba interativa de tarefas embaixo)
+  - Widget dedicado **SemanaFlow · Grade Semanal** com linhas horizontais e verticais
+  - Widget dedicado **SemanaFlow · Semana & Tarefas** (grade semanal + aba de tarefas com filtro `Todas / Hoje / Semana`, checkboxes e botão `+`)
   - Botão `+` rápido que abre o app direto na criação de nova tarefa
 - **Servidor MCP embutido para Agentes de IA (`IA / MCP`)**:
   - Protocolo **MCP `2025-03-26` (Streamable HTTP / JSON-RPC 2.0)** em `POST /mcp`

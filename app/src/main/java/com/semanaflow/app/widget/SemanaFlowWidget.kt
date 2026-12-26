@@ -71,6 +71,7 @@ open class SemanaFlowWidget(
         val prefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
         val mode = prefs[WidgetStateKeys.MODE] ?: defaultMode
         val offset = prefs[WidgetStateKeys.OFFSET] ?: 0
+        val taskFilter = prefs[WidgetStateKeys.TASK_FILTER] ?: WidgetStateKeys.TASK_FILTER_ALL
         val isWeekView = WidgetStateKeys.isWeekMode(mode)
 
         val app = context.applicationContext as SemanaFlowApp
@@ -105,9 +106,18 @@ open class SemanaFlowWidget(
                 (overdue + forDay + undated).distinctBy { it.id }
             }
 
+            val panelTasks = filterTasksForPanel(
+                allTasks = allTasks,
+                filter = taskFilter,
+                today = today,
+                weekStart = weekStart,
+                weekEnd = weekEnd
+            )
+
             WidgetSnapshot(
                 mode = mode,
                 offset = offset,
+                taskFilter = taskFilter,
                 today = today,
                 targetDate = targetDate,
                 weekStart = weekStart,
@@ -118,7 +128,8 @@ open class SemanaFlowWidget(
                     compareBy<TaskEntity> { it.isCompleted }
                         .thenByDescending { it.priority.sortOrder }
                         .thenBy { it.dueTimeIso ?: "99:99" }
-                )
+                ),
+                panelTasks = panelTasks
             )
         }
 
@@ -131,13 +142,15 @@ open class SemanaFlowWidget(
 internal data class WidgetSnapshot(
     val mode: String,
     val offset: Int,
+    val taskFilter: String = WidgetStateKeys.TASK_FILTER_ALL,
     val today: LocalDate,
     val targetDate: LocalDate,
     val weekStart: LocalDate,
     val weekEnd: LocalDate,
     val hasCalendarPermission: Boolean,
     val events: List<CalendarEvent>,
-    val tasks: List<TaskEntity>
+    val tasks: List<TaskEntity>,
+    val panelTasks: List<TaskEntity> = emptyList()
 )
 
 @Composable
@@ -160,14 +173,26 @@ private fun WidgetContent(context: Context, snapshot: WidgetSnapshot) {
         putExtra(MainActivity.EXTRA_OPEN_NEW_TASK, true)
     }
 
-    if (snapshot.mode == WidgetStateKeys.MODE_WEEK_GRID) {
-        WeekGridWidgetContent(
-            snapshot = snapshot,
-            openCalendarIntent = openCalendarIntent,
-            openTasksIntent = openTasksIntent,
-            locale = ptBr
-        )
-        return
+    when (snapshot.mode) {
+        WidgetStateKeys.MODE_WEEK_GRID -> {
+            WeekGridWidgetContent(
+                snapshot = snapshot,
+                openCalendarIntent = openCalendarIntent,
+                openTasksIntent = openTasksIntent,
+                locale = ptBr
+            )
+            return
+        }
+        WidgetStateKeys.MODE_WEEK_COMBO -> {
+            WeekComboWidgetContent(
+                snapshot = snapshot,
+                openCalendarIntent = openCalendarIntent,
+                openTasksIntent = openTasksIntent,
+                openNewTaskIntent = openNewTaskIntent,
+                locale = ptBr
+            )
+            return
+        }
     }
 
     val titleText = if (snapshot.mode == WidgetStateKeys.MODE_WEEK) {
@@ -230,6 +255,7 @@ private fun WidgetContent(context: Context, snapshot: WidgetSnapshot) {
                     text = when (snapshot.mode) {
                         WidgetStateKeys.MODE_WEEK -> "Lista ⇄"
                         WidgetStateKeys.MODE_WEEK_GRID -> "Grade ⇄"
+                        WidgetStateKeys.MODE_WEEK_COMBO -> "Combo ⇄"
                         else -> "Hoje ⇄"
                     },
                     style = TextStyle(
@@ -586,9 +612,11 @@ private fun WeekModeBody(
 }
 
 @Composable
-private fun WidgetTaskRow(
+internal fun WidgetTaskRow(
     task: TaskEntity,
-    openTasksIntent: Intent
+    openTasksIntent: Intent,
+    showDueDate: Boolean = false,
+    today: LocalDate = LocalDate.now()
 ) {
     val toggleAction = actionRunCallback<ToggleTaskCompletedAction>(
         actionParametersOf(
@@ -597,13 +625,14 @@ private fun WidgetTaskRow(
         )
     )
     val priorityColor = Color(task.priority.colorHex)
+    val isOverdue = task.isOverdue(today)
 
     Row(
         modifier = GlanceModifier
             .fillMaxWidth()
             .background(CardSurface)
             .cornerRadius(10.dp)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Check toggle hit box
@@ -639,26 +668,37 @@ private fun WidgetTaskRow(
                 text = task.title,
                 style = TextStyle(
                     color = if (task.isCompleted) TextSecondary else TextPrimary,
-                    fontSize = 12.sp,
+                    fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium,
                     textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None
                 ),
                 maxLines = 1
             )
+            val dateLabel = if (showDueDate) {
+                when (val due = task.dueDateOrNull()) {
+                    null -> null
+                    today -> "Hoje"
+                    today.plusDays(1) -> "Amanhã"
+                    else -> due.format(DateTimeFormatter.ofPattern("dd/MM"))
+                }
+            } else {
+                null
+            }
             val meta = listOfNotNull(
+                dateLabel,
                 task.dueTimeIso,
-                if (task.isOverdue()) "Atrasada" else task.category
+                if (isOverdue) "Atrasada" else task.category
             ).joinToString(" · ")
             if (meta.isNotBlank()) {
                 Text(
                     text = meta,
                     style = TextStyle(
-                        color = if (task.isOverdue() && !task.isCompleted) {
+                        color = if (isOverdue && !task.isCompleted) {
                             ColorProvider(Color(0xFFE11D48), Color(0xFFFB7185))
                         } else {
                             TextSecondary
                         },
-                        fontSize = 10.sp
+                        fontSize = 9.5.sp
                     ),
                     maxLines = 1
                 )

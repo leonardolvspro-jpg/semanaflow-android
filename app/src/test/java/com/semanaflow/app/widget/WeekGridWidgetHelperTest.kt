@@ -14,13 +14,63 @@ import java.util.Locale
 class WeekGridWidgetHelperTest {
 
     @Test
-    fun modeCycleIncludesWeekGrid() {
+    fun modeCycleIncludesWeekGridAndCombo() {
         assertEquals(WidgetStateKeys.MODE_WEEK, WidgetStateKeys.nextMode(WidgetStateKeys.MODE_TODAY))
         assertEquals(WidgetStateKeys.MODE_WEEK_GRID, WidgetStateKeys.nextMode(WidgetStateKeys.MODE_WEEK))
-        assertEquals(WidgetStateKeys.MODE_TODAY, WidgetStateKeys.nextMode(WidgetStateKeys.MODE_WEEK_GRID))
+        assertEquals(WidgetStateKeys.MODE_WEEK_COMBO, WidgetStateKeys.nextMode(WidgetStateKeys.MODE_WEEK_GRID))
+        assertEquals(WidgetStateKeys.MODE_TODAY, WidgetStateKeys.nextMode(WidgetStateKeys.MODE_WEEK_COMBO))
         assertTrue(WidgetStateKeys.isWeekMode(WidgetStateKeys.MODE_WEEK))
         assertTrue(WidgetStateKeys.isWeekMode(WidgetStateKeys.MODE_WEEK_GRID))
+        assertTrue(WidgetStateKeys.isWeekMode(WidgetStateKeys.MODE_WEEK_COMBO))
         assertFalse(WidgetStateKeys.isWeekMode(WidgetStateKeys.MODE_TODAY))
+    }
+
+    @Test
+    fun taskFilterCyclesAndFormatsLabels() {
+        assertEquals(WidgetStateKeys.TASK_FILTER_TODAY, WidgetStateKeys.nextTaskFilter(WidgetStateKeys.TASK_FILTER_ALL))
+        assertEquals(WidgetStateKeys.TASK_FILTER_WEEK, WidgetStateKeys.nextTaskFilter(WidgetStateKeys.TASK_FILTER_TODAY))
+        assertEquals(WidgetStateKeys.TASK_FILTER_ALL, WidgetStateKeys.nextTaskFilter(WidgetStateKeys.TASK_FILTER_WEEK))
+        assertEquals("Todas", WidgetStateKeys.taskFilterLabel(WidgetStateKeys.TASK_FILTER_ALL))
+        assertEquals("Hoje", WidgetStateKeys.taskFilterLabel(WidgetStateKeys.TASK_FILTER_TODAY))
+        assertEquals("Semana", WidgetStateKeys.taskFilterLabel(WidgetStateKeys.TASK_FILTER_WEEK))
+    }
+
+    @Test
+    fun resolvesGridCellsWithOverflowBadge() {
+        val items = (1..5).map { WeekGridItem("Ev $it", 0xFF0B8043.toInt(), false) }
+        assertEquals(GridCellContent.Item(items[0]), resolveGridCell(items, 0, 3))
+        assertEquals(GridCellContent.Item(items[1]), resolveGridCell(items, 1, 3))
+        assertEquals(GridCellContent.Overflow(3), resolveGridCell(items, 2, 3))
+
+        val fewItems = items.take(2)
+        assertEquals(GridCellContent.Item(fewItems[0]), resolveGridCell(fewItems, 0, 3))
+        assertEquals(GridCellContent.Item(fewItems[1]), resolveGridCell(fewItems, 1, 3))
+        assertEquals(GridCellContent.Empty, resolveGridCell(fewItems, 2, 3))
+    }
+
+    @Test
+    fun filtersAndSortsPanelTasksByFilterMode() {
+        val today = LocalDate.of(2026, 12, 26)
+        val weekStart = LocalDate.of(2026, 12, 21)
+        val weekEnd = LocalDate.of(2026, 12, 27)
+
+        val overdue = TaskEntity(id = 1, title = "Atrasada", dueDateIso = "2026-12-20", priority = TaskPriority.LOW)
+        val forToday = TaskEntity(id = 2, title = "Hoje", dueDateIso = "2026-12-26", priority = TaskPriority.HIGH)
+        val forWeek = TaskEntity(id = 3, title = "Semana", dueDateIso = "2026-12-27", priority = TaskPriority.MEDIUM)
+        val nextWeek = TaskEntity(id = 4, title = "Próxima", dueDateIso = "2026-12-30", priority = TaskPriority.URGENT)
+        val undated = TaskEntity(id = 5, title = "Sem data", dueDateIso = null, priority = TaskPriority.MEDIUM)
+        val done = TaskEntity(id = 6, title = "Feita", dueDateIso = "2026-12-26", isCompleted = true)
+        val all = listOf(done, nextWeek, undated, forWeek, forToday, overdue)
+
+        val todayList = filterTasksForPanel(all, WidgetStateKeys.TASK_FILTER_TODAY, today, weekStart, weekEnd)
+        assertEquals(listOf(1L, 2L, 5L, 6L), todayList.map { it.id })
+
+        val weekList = filterTasksForPanel(all, WidgetStateKeys.TASK_FILTER_WEEK, today, weekStart, weekEnd)
+        assertEquals(listOf(2L, 3L, 6L), weekList.map { it.id })
+
+        val allList = filterTasksForPanel(all, WidgetStateKeys.TASK_FILTER_ALL, today, weekStart, weekEnd)
+        assertEquals(1L, allList.first().id) // overdue pending first
+        assertEquals(6L, allList.last().id)  // completed last
     }
 
     @Test

@@ -61,14 +61,17 @@ private val TextOnAccent = ColorProvider(day = Color(0xFFFFFFFF), night = Color(
 private val CheckBorder = ColorProvider(day = Color(0xFF94A3B8), night = Color(0xFF64748B))
 private val DividerColor = ColorProvider(day = Color(0xFFE2E8F0), night = Color(0xFF2D3748))
 
-class SemanaFlowWidget : GlanceAppWidget() {
+open class SemanaFlowWidget(
+    private val defaultMode: String = WidgetStateKeys.MODE_TODAY
+) : GlanceAppWidget() {
 
     override val stateDefinition: GlanceStateDefinition<Preferences> = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val prefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
-        val mode = prefs[WidgetStateKeys.MODE] ?: WidgetStateKeys.MODE_TODAY
+        val mode = prefs[WidgetStateKeys.MODE] ?: defaultMode
         val offset = prefs[WidgetStateKeys.OFFSET] ?: 0
+        val isWeekView = WidgetStateKeys.isWeekMode(mode)
 
         val app = context.applicationContext as SemanaFlowApp
         val today = LocalDate.now()
@@ -80,8 +83,8 @@ class SemanaFlowWidget : GlanceAppWidget() {
                 .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
             val weekEnd = weekStart.plusDays(6)
 
-            val queryStart = if (mode == WidgetStateKeys.MODE_WEEK) weekStart else targetDate
-            val queryEnd = if (mode == WidgetStateKeys.MODE_WEEK) weekEnd else targetDate
+            val queryStart = if (isWeekView) weekStart else targetDate
+            val queryEnd = if (isWeekView) weekEnd else targetDate
 
             val events = if (hasCalPerm) {
                 app.calendarRepository.getEvents(queryStart, queryEnd, selectedIds)
@@ -90,7 +93,7 @@ class SemanaFlowWidget : GlanceAppWidget() {
             }
 
             val allTasks = app.taskRepository.getAll()
-            val relevantTasks = if (mode == WidgetStateKeys.MODE_WEEK) {
+            val relevantTasks = if (isWeekView) {
                 allTasks.filter { task ->
                     val d = task.dueDateOrNull()
                     d != null && !d.isBefore(weekStart) && !d.isAfter(weekEnd)
@@ -125,7 +128,7 @@ class SemanaFlowWidget : GlanceAppWidget() {
     }
 }
 
-private data class WidgetSnapshot(
+internal data class WidgetSnapshot(
     val mode: String,
     val offset: Int,
     val today: LocalDate,
@@ -143,17 +146,6 @@ private fun WidgetContent(context: Context, snapshot: WidgetSnapshot) {
     val dayFmt = DateTimeFormatter.ofPattern("EEE, d MMM", ptBr)
     val shortDayFmt = DateTimeFormatter.ofPattern("d MMM", ptBr)
 
-    val titleText = if (snapshot.mode == WidgetStateKeys.MODE_WEEK) {
-        "${snapshot.weekStart.format(shortDayFmt)} – ${snapshot.weekEnd.format(shortDayFmt)}"
-    } else {
-        when (snapshot.targetDate) {
-            snapshot.today -> "Hoje · ${snapshot.targetDate.format(shortDayFmt)}"
-            snapshot.today.plusDays(1) -> "Amanhã · ${snapshot.targetDate.format(shortDayFmt)}"
-            snapshot.today.minusDays(1) -> "Ontem · ${snapshot.targetDate.format(shortDayFmt)}"
-            else -> snapshot.targetDate.format(dayFmt).replaceFirstChar { it.uppercase() }
-        }
-    }
-
     val openCalendarIntent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         putExtra(MainActivity.EXTRA_START_TAB, MainActivity.TAB_CALENDAR)
@@ -166,6 +158,27 @@ private fun WidgetContent(context: Context, snapshot: WidgetSnapshot) {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         putExtra(MainActivity.EXTRA_START_TAB, MainActivity.TAB_TASKS)
         putExtra(MainActivity.EXTRA_OPEN_NEW_TASK, true)
+    }
+
+    if (snapshot.mode == WidgetStateKeys.MODE_WEEK_GRID) {
+        WeekGridWidgetContent(
+            snapshot = snapshot,
+            openCalendarIntent = openCalendarIntent,
+            openTasksIntent = openTasksIntent,
+            locale = ptBr
+        )
+        return
+    }
+
+    val titleText = if (snapshot.mode == WidgetStateKeys.MODE_WEEK) {
+        "${snapshot.weekStart.format(shortDayFmt)} – ${snapshot.weekEnd.format(shortDayFmt)}"
+    } else {
+        when (snapshot.targetDate) {
+            snapshot.today -> "Hoje · ${snapshot.targetDate.format(shortDayFmt)}"
+            snapshot.today.plusDays(1) -> "Amanhã · ${snapshot.targetDate.format(shortDayFmt)}"
+            snapshot.today.minusDays(1) -> "Ontem · ${snapshot.targetDate.format(shortDayFmt)}"
+            else -> snapshot.targetDate.format(dayFmt).replaceFirstChar { it.uppercase() }
+        }
     }
 
     Column(
@@ -214,7 +227,11 @@ private fun WidgetContent(context: Context, snapshot: WidgetSnapshot) {
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = if (snapshot.mode == WidgetStateKeys.MODE_WEEK) "Semana ⇄" else "Hoje ⇄",
+                    text = when (snapshot.mode) {
+                        WidgetStateKeys.MODE_WEEK -> "Lista ⇄"
+                        WidgetStateKeys.MODE_WEEK_GRID -> "Grade ⇄"
+                        else -> "Hoje ⇄"
+                    },
                     style = TextStyle(
                         color = AccentIndigo,
                         fontSize = 11.sp,

@@ -3,6 +3,8 @@
     <string name="app_name">SemanaFlow</string>
     <string name="widget_name">SemanaFlow · Agenda &amp; Tarefas</string>
     <string name="widget_description">Visualize sua semana do Google Agenda e marque tarefas como concluídas direto da tela inicial.</string>
+    <string name="widget_grid_name">SemanaFlow · Grade Semanal</string>
+    <string name="widget_grid_description">Visão semanal em 7 colunas com divisórias horizontais e verticais para seus compromissos e tarefas.</string>
     <string name="mcp_channel_name">Servidor MCP para IA</string>
     <string name="mcp_channel_description">Mantém o endpoint MCP local ativo para agentes de IA consultarem sua agenda e tarefas.</string>
 </resources>

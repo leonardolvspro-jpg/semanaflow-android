@@ -49,6 +49,19 @@
                 android:resource="@xml/semanaflow_widget_info" />
         </receiver>
 
+        <receiver
+            android:name=".widget.SemanaFlowWeekGridWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_grid_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.PROVIDER_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/semanaflow_week_grid_widget_info" />
+        </receiver>
+
     </application>
 
 </manifest>

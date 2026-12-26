@@ -3,6 +3,7 @@ package com.semanaflow.app.widget
 import android.content.Context
 import androidx.glance.GlanceId
 import androidx.glance.action.ActionParameters
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.state.PreferencesGlanceStateDefinition
@@ -13,6 +14,23 @@ object WidgetActionParams {
     val TARGET_COMPLETED = ActionParameters.Key<Boolean>("target_completed")
     val OFFSET_DELTA = ActionParameters.Key<Int>("offset_delta")
     val RESET_OFFSET = ActionParameters.Key<Boolean>("reset_offset")
+}
+
+private suspend fun resolveWidgetTarget(context: Context, glanceId: GlanceId): Pair<Boolean, String> {
+    val manager = GlanceAppWidgetManager(context.applicationContext)
+    val isGridWidget = runCatching {
+        manager.getGlanceIds(SemanaFlowWeekGridWidget::class.java).contains(glanceId)
+    }.getOrDefault(false)
+    val defaultMode = if (isGridWidget) WidgetStateKeys.MODE_WEEK_GRID else WidgetStateKeys.MODE_TODAY
+    return isGridWidget to defaultMode
+}
+
+private suspend fun updateWidgetByKind(context: Context, glanceId: GlanceId, isGridWidget: Boolean) {
+    if (isGridWidget) {
+        SemanaFlowWeekGridWidget().update(context, glanceId)
+    } else {
+        SemanaFlowWidget().update(context, glanceId)
+    }
 }
 
 class ToggleTaskCompletedAction : ActionCallback {
@@ -37,6 +55,7 @@ class ShiftOffsetAction : ActionCallback {
     ) {
         val delta = parameters[WidgetActionParams.OFFSET_DELTA] ?: 0
         val reset = parameters[WidgetActionParams.RESET_OFFSET] ?: false
+        val (isGridWidget, _) = resolveWidgetTarget(context, glanceId)
         updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
             prefs.toMutablePreferences().apply {
                 val current = this[WidgetStateKeys.OFFSET] ?: 0
@@ -44,7 +63,7 @@ class ShiftOffsetAction : ActionCallback {
                 this[WidgetStateKeys.REFRESH_STAMP] = System.currentTimeMillis()
             }
         }
-        SemanaFlowWidget().update(context, glanceId)
+        updateWidgetByKind(context, glanceId, isGridWidget)
     }
 }
 
@@ -54,19 +73,16 @@ class ToggleModeAction : ActionCallback {
         glanceId: GlanceId,
         parameters: ActionParameters
     ) {
+        val (isGridWidget, defaultMode) = resolveWidgetTarget(context, glanceId)
         updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
             prefs.toMutablePreferences().apply {
-                val current = this[WidgetStateKeys.MODE] ?: WidgetStateKeys.MODE_TODAY
-                this[WidgetStateKeys.MODE] = if (current == WidgetStateKeys.MODE_TODAY) {
-                    WidgetStateKeys.MODE_WEEK
-                } else {
-                    WidgetStateKeys.MODE_TODAY
-                }
+                val current = this[WidgetStateKeys.MODE] ?: defaultMode
+                this[WidgetStateKeys.MODE] = WidgetStateKeys.nextMode(current)
                 this[WidgetStateKeys.OFFSET] = 0
                 this[WidgetStateKeys.REFRESH_STAMP] = System.currentTimeMillis()
             }
         }
-        SemanaFlowWidget().update(context, glanceId)
+        updateWidgetByKind(context, glanceId, isGridWidget)
     }
 }
 
@@ -76,11 +92,12 @@ class RefreshWidgetAction : ActionCallback {
         glanceId: GlanceId,
         parameters: ActionParameters
     ) {
+        val (isGridWidget, _) = resolveWidgetTarget(context, glanceId)
         updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
             prefs.toMutablePreferences().apply {
                 this[WidgetStateKeys.REFRESH_STAMP] = System.currentTimeMillis()
             }
         }
-        SemanaFlowWidget().update(context, glanceId)
+        updateWidgetByKind(context, glanceId, isGridWidget)
     }
 }

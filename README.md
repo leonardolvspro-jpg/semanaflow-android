@@ -7,10 +7,11 @@ App Android nativo de calendário (**Kotlin + Jetpack Compose + Material 3 + Jet
 - **Integração nativa com Google Agenda (`CalendarContract`)**: lê automaticamente todas as contas Google sincronizadas no aparelho (sem precisar configurar OAuth/Google Cloud), expande eventos recorrentes, permite escolher quais agendas exibir e criar novos compromissos.
 - **Visão Semanal (`Semana`)**: tira interativa Seg–Dom com indicadores de compromissos e tarefas, alternância entre **Agenda da Semana** (cards agrupados com eventos + tarefas concluíveis) e **Grade Horária** (06:00–23:00 com linha do horário atual).
 - **Aba de Tarefas (`Tarefas`)**: banco local **Room** com título, notas, data/horário, prioridade (`Baixa`, `Média`, `Alta`, `Urgente`), categorias, filtros (`Todas`, `Hoje`, `Próximas`, `Atrasadas`, `Concluídas`), busca, ordenação e sincronização imediata com o widget.
-- **Widget Interativo (`Jetpack Glance`)**:
+- **Widgets Interativos (`Jetpack Glance`)**:
   - Marcar tarefas como concluídas direto da tela inicial
   - Navegar entre dias/semanas (`‹`, `Hoje`, `›`) e atualizar (`↻`)
-  - Alternar entre **Hoje + Tarefas** e **Semana**
+  - Alternar entre **Hoje + Tarefas**, **Lista da Semana** e **Grade Semanal** (7 colunas Seg–Dom com linha horizontal do cabeçalho, divisórias verticais, feriados/domingos em vermelho, destaque circular no dia atual e blocos coloridos de eventos e tarefas)
+  - Widget dedicado **SemanaFlow · Grade Semanal** que já abre direto na visão em grade
   - Botão `+` rápido que abre o app direto na criação de nova tarefa
 - **Servidor MCP embutido para Agentes de IA (`IA / MCP`)**:
   - Protocolo **MCP `2025-03-26` (Streamable HTTP / JSON-RPC 2.0)** em `POST /mcp`

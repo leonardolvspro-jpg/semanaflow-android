@@ -8,12 +8,10 @@ App Android nativo de calendário (**Kotlin + Jetpack Compose + Material 3 + Jet
 - **Visão Semanal (`Semana`)**: tira interativa Seg–Dom com indicadores de compromissos e tarefas, alternância entre **Agenda da Semana** (cards agrupados com eventos + tarefas concluíveis) e **Grade Horária** (06:00–23:00 com linha do horário atual).
 - **Aba de Tarefas (`Tarefas`)**: banco local **Room** com título, notas, data/horário, prioridade (`Baixa`, `Média`, `Alta`, `Urgente`), categorias, filtros (`Todas`, `Hoje`, `Próximas`, `Atrasadas`, `Concluídas`), busca, ordenação e sincronização imediata com o widget.
 - **Widgets Interativos (`Jetpack Glance`)**:
-  - Marcar tarefas como concluídas direto da tela inicial
-  - Navegar entre dias/semanas (`‹`, `Hoje`, `›`) e atualizar (`↻`)
-  - Alternar entre **Hoje + Tarefas**, **Lista da Semana**, **Grade Semanal** (7 colunas Seg–Dom com linhas horizontais e verticais alinhadas) e **Semana & Tarefas** (grade semanal em cima + aba interativa de tarefas embaixo)
-  - Widget dedicado **SemanaFlow · Grade Semanal** com linhas horizontais e verticais
-  - Widget dedicado **SemanaFlow · Semana & Tarefas** (grade semanal + aba de tarefas com filtro `Todas / Hoje / Semana`, checkboxes e botão `+`)
-  - Botão `+` rápido que abre o app direto na criação de nova tarefa
+  - **Configurações por widget** (botão `⚙`): visualização (**Semanal**, **Mensal**, **Semana + Tarefas**, **Lista**, **Hoje** ou **Só Tarefas**), 6 cores de cabeçalho, tema (**Sistema / Claro / Escuro**), dias visíveis (mostrar/ocultar fins de semana e início em segunda ou domingo), quantidade de linhas (2–6 semanal / 1–3 mensal), linhas horizontais e verticais, tarefas na grade, tamanho da fonte e filtro de agendas — com prévia em tempo real
+  - **Botão alternador de Tarefas** no cabeçalho: alterna direto para a aba interativa de tarefas (com checkboxes e filtro `Todas / Hoje / Semana`) e, ao tocar novamente, retorna para a visão semanal/mensal anterior
+  - **Navegação reforçada** (`‹` / `›` maiores, com área de toque destacada e ações dedicadas serializadas por mutex para evitar falhas em toques rápidos)
+  - 3 widgets na tela inicial: **SemanaFlow · Agenda & Tarefas**, **SemanaFlow · Grade Semanal** e **SemanaFlow · Semana & Tarefas**
 - **Servidor MCP embutido para Agentes de IA (`IA / MCP`)**:
   - Protocolo **MCP `2025-03-26` (Streamable HTTP / JSON-RPC 2.0)** em `POST /mcp`
   - Protegido por token Bearer (`Authorization: Bearer sf_...`)

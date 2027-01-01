@@ -9,20 +9,70 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.YearMonth
 import java.util.Locale
 
 class WeekGridWidgetHelperTest {
 
     @Test
-    fun modeCycleIncludesWeekGridAndCombo() {
+    fun modeCycleIncludesWeekGridMonthGridAndCombo() {
         assertEquals(WidgetStateKeys.MODE_WEEK, WidgetStateKeys.nextMode(WidgetStateKeys.MODE_TODAY))
         assertEquals(WidgetStateKeys.MODE_WEEK_GRID, WidgetStateKeys.nextMode(WidgetStateKeys.MODE_WEEK))
-        assertEquals(WidgetStateKeys.MODE_WEEK_COMBO, WidgetStateKeys.nextMode(WidgetStateKeys.MODE_WEEK_GRID))
+        assertEquals(WidgetStateKeys.MODE_MONTH_GRID, WidgetStateKeys.nextMode(WidgetStateKeys.MODE_WEEK_GRID))
+        assertEquals(WidgetStateKeys.MODE_WEEK_COMBO, WidgetStateKeys.nextMode(WidgetStateKeys.MODE_MONTH_GRID))
         assertEquals(WidgetStateKeys.MODE_TODAY, WidgetStateKeys.nextMode(WidgetStateKeys.MODE_WEEK_COMBO))
+        assertEquals(WidgetStateKeys.MODE_WEEK_GRID, WidgetStateKeys.nextMode(WidgetStateKeys.MODE_TASKS_ONLY))
+
         assertTrue(WidgetStateKeys.isWeekMode(WidgetStateKeys.MODE_WEEK))
         assertTrue(WidgetStateKeys.isWeekMode(WidgetStateKeys.MODE_WEEK_GRID))
         assertTrue(WidgetStateKeys.isWeekMode(WidgetStateKeys.MODE_WEEK_COMBO))
-        assertFalse(WidgetStateKeys.isWeekMode(WidgetStateKeys.MODE_TODAY))
+        assertFalse(WidgetStateKeys.isWeekMode(WidgetStateKeys.MODE_MONTH_GRID))
+        assertTrue(WidgetStateKeys.isMonthMode(WidgetStateKeys.MODE_MONTH_GRID))
+        assertTrue(WidgetStateKeys.isCalendarGridMode(WidgetStateKeys.MODE_MONTH_GRID))
+        assertFalse(WidgetStateKeys.isCalendarGridMode(WidgetStateKeys.MODE_TASKS_ONLY))
+    }
+
+    @Test
+    fun computesVisibleDaysAndStartDayCorrectly() {
+        val ref = LocalDate.of(2026, 12, 23) // Wednesday
+        val monStart = computeWeekStart(ref, 0, startOnSunday = false, showWeekends = true)
+        assertEquals(LocalDate.of(2026, 12, 21), monStart)
+        assertEquals(7, computeVisibleWeekDays(monStart, showWeekends = true).size)
+
+        val sunStart = computeWeekStart(ref, 0, startOnSunday = true, showWeekends = true)
+        assertEquals(LocalDate.of(2026, 12, 20), sunStart)
+
+        val weekdaysOnlyStart = computeWeekStart(ref, 0, startOnSunday = true, showWeekends = false)
+        assertEquals(LocalDate.of(2026, 12, 21), weekdaysOnlyStart)
+        val weekdaysOnly = computeVisibleWeekDays(weekdaysOnlyStart, showWeekends = false)
+        assertEquals(5, weekdaysOnly.size)
+        assertEquals(DayOfWeek.MONDAY, weekdaysOnly.first().dayOfWeek)
+        assertEquals(DayOfWeek.FRIDAY, weekdaysOnly.last().dayOfWeek)
+    }
+
+    @Test
+    fun computesMonthWeeksForSevenAndFiveColumns() {
+        val dec2026 = YearMonth.of(2026, 12)
+        val weeksMon = computeMonthWeeks(dec2026, startOnSunday = false, showWeekends = true)
+        assertTrue(weeksMon.size in 4..6)
+        assertEquals(7, weeksMon.first().size)
+        assertEquals(DayOfWeek.MONDAY, weeksMon.first().first().dayOfWeek)
+        assertTrue(weeksMon.flatten().contains(LocalDate.of(2026, 12, 1)))
+        assertTrue(weeksMon.flatten().contains(LocalDate.of(2026, 12, 31)))
+
+        val weeksNoWeekend = computeMonthWeeks(dec2026, startOnSunday = false, showWeekends = false)
+        assertTrue(weeksNoWeekend.all { it.size == 5 })
+        assertTrue(weeksNoWeekend.flatten().none { it.dayOfWeek == DayOfWeek.SATURDAY || it.dayOfWeek == DayOfWeek.SUNDAY })
+    }
+
+    @Test
+    fun parsesWidgetSettingsEnumsWithSafeDefaults() {
+        assertEquals(WidgetHeaderColor.INDIGO, WidgetHeaderColor.fromKey("indigo"))
+        assertEquals(WidgetHeaderColor.SLATE, WidgetHeaderColor.fromKey("unknown"))
+        assertEquals(WidgetThemeMode.DARK, WidgetThemeMode.fromKey("dark"))
+        assertEquals(WidgetThemeMode.SYSTEM, WidgetThemeMode.fromKey(null))
+        assertEquals(WidgetFontScale.LARGE, WidgetFontScale.fromKey("large"))
+        assertEquals(WidgetFontScale.NORMAL, WidgetFontScale.fromKey("missing"))
     }
 
     @Test
@@ -74,15 +124,23 @@ class WeekGridWidgetHelperTest {
     }
 
     @Test
-    fun formatsSameMonthAndCrossMonthRangesInPortuguese() {
+    fun formatsRangesAndMonthTitlesInPortuguese() {
         val ptBr = Locale("pt", "BR")
         assertEquals(
             "21 – 27 de dezembro",
             formatWeekGridRange(LocalDate.of(2026, 12, 21), LocalDate.of(2026, 12, 27), ptBr)
         )
         assertEquals(
+            "21–27 dez",
+            formatWeekGridRange(LocalDate.of(2026, 12, 21), LocalDate.of(2026, 12, 27), ptBr, compact = true)
+        )
+        assertEquals(
             "28 dez – 3 jan",
             formatWeekGridRange(LocalDate.of(2026, 12, 28), LocalDate.of(2027, 1, 3), ptBr)
+        )
+        assertEquals(
+            "Dezembro 2026",
+            formatMonthTitle(YearMonth.of(2026, 12), ptBr)
         )
     }
 

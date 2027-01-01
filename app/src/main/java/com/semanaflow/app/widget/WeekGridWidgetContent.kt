@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.LocalSize
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.action.actionRunCallback
@@ -39,30 +40,13 @@ import com.semanaflow.app.data.model.CalendarEvent
 import com.semanaflow.app.data.model.TaskEntity
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val GridSurface = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF161C27))
-private val GridLineColor = ColorProvider(day = Color(0xFF94A3B8), night = Color(0xFF334155))
-private val GridTextPrimary = ColorProvider(day = Color(0xFF0F172A), night = Color(0xFFF1F5F9))
-private val GridTextSecondary = ColorProvider(day = Color(0xFF475569), night = Color(0xFF94A3B8))
 private val GridHeaderText = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFFFFFFFF))
-private val GridTodayWeekday = ColorProvider(day = Color(0xFF60A5FA), night = Color(0xFF60A5FA))
-private val GridTodayNumberText = ColorProvider(day = Color(0xFF0F172A), night = Color(0xFFFFFFFF))
-private val GridHolidayRed = ColorProvider(day = Color(0xFFDC2626), night = Color(0xFFF87171))
-private val CompletedTaskBg = ColorProvider(day = Color(0xFFCBD5E1), night = Color(0xFF334155))
-private val CompletedTaskText = ColorProvider(day = Color(0xFF475569), night = Color(0xFF94A3B8))
-private val OverflowPillBg = ColorProvider(day = Color(0xFFE2E8F0), night = Color(0xFF2D3748))
 private val WhiteText = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFFFFFFFF))
 private val DarkText = ColorProvider(day = Color(0xFF0F172A), night = Color(0xFF0F172A))
-
-private val TasksHeaderBg = ColorProvider(day = Color(0xFFF1F5F9), night = Color(0xFF1E2636))
-private val TasksTabActiveBg = ColorProvider(day = Color(0xFF4F46E5), night = Color(0xFF818CF8))
-private val TasksFilterBg = ColorProvider(day = Color(0xFFE0E7FF), night = Color(0xFF2B2F55))
-private val TasksFilterText = ColorProvider(day = Color(0xFF4338CA), night = Color(0xFFA5B4FC))
-
-private const val STANDALONE_GRID_SLOT_ROWS = 5
-private const val COMBO_GRID_SLOT_ROWS = 3
 
 internal data class WeekGridItem(
     val title: String,
@@ -127,17 +111,35 @@ internal fun filterTasksForPanel(
 internal fun formatWeekGridRange(
     weekStart: LocalDate,
     weekEnd: LocalDate,
-    locale: Locale = Locale("pt", "BR")
+    locale: Locale = Locale("pt", "BR"),
+    compact: Boolean = false
 ): String {
     return if (weekStart.month == weekEnd.month) {
-        val monthName = weekEnd.format(DateTimeFormatter.ofPattern("MMMM", locale)).lowercase(locale)
-        "${weekStart.dayOfMonth} – ${weekEnd.dayOfMonth} de $monthName"
+        if (compact) {
+            val shortM = weekEnd.format(DateTimeFormatter.ofPattern("MMM", locale)).trimEnd('.').lowercase(locale)
+            "${weekStart.dayOfMonth}–${weekEnd.dayOfMonth} $shortM"
+        } else {
+            val monthName = weekEnd.format(DateTimeFormatter.ofPattern("MMMM", locale)).lowercase(locale)
+            "${weekStart.dayOfMonth} – ${weekEnd.dayOfMonth} de $monthName"
+        }
     } else {
         val shortMonth = DateTimeFormatter.ofPattern("MMM", locale)
         val startM = weekStart.format(shortMonth).trimEnd('.').lowercase(locale)
         val endM = weekEnd.format(shortMonth).trimEnd('.').lowercase(locale)
         "${weekStart.dayOfMonth} $startM – ${weekEnd.dayOfMonth} $endM"
     }
+}
+
+internal fun formatMonthTitle(
+    yearMonth: YearMonth,
+    locale: Locale = Locale("pt", "BR"),
+    compact: Boolean = false
+): String {
+    val pattern = if (compact) "MMM yyyy" else "MMMM yyyy"
+    return yearMonth.atDay(1)
+        .format(DateTimeFormatter.ofPattern(pattern, locale))
+        .replace(".", "")
+        .replaceFirstChar { it.titlecase(locale) }
 }
 
 internal fun weekdayAbbrevPt(dayOfWeek: DayOfWeek): String = when (dayOfWeek) {
@@ -193,34 +195,46 @@ internal fun buildDayGridItems(
 @Composable
 internal fun WeekGridWidgetContent(
     snapshot: WidgetSnapshot,
+    openConfigIntent: Intent,
     openCalendarIntent: Intent,
     openTasksIntent: Intent,
     locale: Locale
 ) {
-    val days = (0L..6L).map { snapshot.weekStart.plusDays(it) }
-    val rangeTitle = formatWeekGridRange(snapshot.weekStart, snapshot.weekEnd, locale)
+    val settings = snapshot.settings
+    val palette = resolvePalette(settings)
+    val days = computeVisibleWeekDays(snapshot.weekStart, settings.showWeekends)
+    val isCompactWidth = LocalSize.current.width < 320.dp
+    val rangeTitle = formatWeekGridRange(days.first(), days.last(), locale, compact = isCompactWidth)
 
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(GridSurface)
+            .background(palette.surfaceBg)
             .cornerRadius(20.dp)
     ) {
-        WeekGridHeaderBar(
-            rangeTitle = rangeTitle,
-            leftIconRes = R.drawable.ic_widget_settings,
-            leftContentDesc = "Alternar modo do widget",
-            leftAction = actionRunCallback<ToggleModeAction>(),
-            openCalendarIntent = openCalendarIntent
+        WidgetCalendarHeaderBar(
+            title = rangeTitle,
+            widgetKindKey = snapshot.widgetKindKey,
+            isTasksViewActive = false,
+            showNavArrows = true,
+            palette = palette,
+            openConfigIntent = openConfigIntent
         )
 
-        WeekGridWeekdayRow(days = days, today = snapshot.today)
+        WeekGridWeekdayRow(
+            days = days,
+            today = snapshot.today,
+            palette = palette,
+            fontScale = settings.fontScale
+        )
 
         WeekGridTable(
             days = days,
             snapshot = snapshot,
-            slotRows = STANDALONE_GRID_SLOT_ROWS,
-            includeTasksInGrid = true,
+            settings = settings,
+            palette = palette,
+            slotRows = settings.gridRows,
+            includeTasksInGrid = settings.showTasksInGrid,
             showBottomBorder = false,
             pillMaxLines = 2,
             openCalendarIntent = openCalendarIntent,
@@ -231,42 +245,383 @@ internal fun WeekGridWidgetContent(
 }
 
 @Composable
+internal fun MonthGridWidgetContent(
+    snapshot: WidgetSnapshot,
+    openConfigIntent: Intent,
+    openCalendarIntent: Intent,
+    openTasksIntent: Intent,
+    locale: Locale
+) {
+    val settings = snapshot.settings
+    val palette = resolvePalette(settings)
+    val monthWeeks = computeMonthWeeks(snapshot.targetMonth, settings.startOnSunday, settings.showWeekends)
+    val headerDays = monthWeeks.first()
+    val isCompactWidth = LocalSize.current.width < 300.dp
+    val monthTitle = formatMonthTitle(snapshot.targetMonth, locale, compact = isCompactWidth)
+
+    Column(
+        modifier = GlanceModifier
+            .fillMaxSize()
+            .background(palette.surfaceBg)
+            .cornerRadius(20.dp)
+    ) {
+        WidgetCalendarHeaderBar(
+            title = monthTitle,
+            widgetKindKey = snapshot.widgetKindKey,
+            isTasksViewActive = false,
+            showNavArrows = true,
+            palette = palette,
+            openConfigIntent = openConfigIntent
+        )
+
+        WeekGridWeekdayRow(
+            days = headerDays,
+            today = snapshot.today,
+            palette = palette,
+            fontScale = settings.fontScale
+        )
+
+        // Month grid body: up to 6 week rows (safe under Glance's 10-child limit)
+        Column(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .defaultWeight()
+                .background(palette.surfaceBg)
+        ) {
+            monthWeeks.forEach { weekDays ->
+                Column(
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .defaultWeight()
+                ) {
+                    if (settings.showHorizontalLines) {
+                        Box(
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(palette.lineColor)
+                        ) {}
+                    }
+
+                    Row(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .defaultWeight()
+                    ) {
+                        weekDays.forEachIndexed { colIndex, day ->
+                            val isToday = day == snapshot.today
+                            val inCurrentMonth = day.month == snapshot.targetMonth.month
+                            val dayEvents = snapshot.events.filter { it.occursOn(day) }
+                            val dayTasks = if (settings.showTasksInGrid) {
+                                snapshot.tasks.filter { it.dueDateOrNull() == day }
+                            } else {
+                                emptyList()
+                            }
+                            val items = buildDayGridItems(dayEvents, dayTasks)
+                            val redDay = isRedDay(day, dayEvents)
+                            val maxItems = settings.monthEventRows.coerceIn(1, 3)
+
+                            Row(
+                                modifier = GlanceModifier
+                                    .defaultWeight()
+                                    .fillMaxHeight()
+                            ) {
+                                if (colIndex > 0 && settings.showVerticalLines) {
+                                    Box(
+                                        modifier = GlanceModifier
+                                            .width(1.dp)
+                                            .fillMaxHeight()
+                                            .background(palette.lineColor)
+                                    ) {}
+                                }
+
+                                // Max children in Column: 1 (day number) + maxItems (<= 3) + 1 (+N) = 5 <= 10
+                                Column(
+                                    modifier = GlanceModifier
+                                        .defaultWeight()
+                                        .fillMaxHeight()
+                                        .padding(horizontal = 1.dp, vertical = 1.dp)
+                                        .clickable(actionStartActivity(openCalendarIntent))
+                                ) {
+                                    Box(
+                                        modifier = GlanceModifier.fillMaxWidth().padding(bottom = 1.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isToday) {
+                                            Box(
+                                                modifier = GlanceModifier
+                                                    .width(17.dp)
+                                                    .height(17.dp)
+                                                    .background(ImageProvider(R.drawable.widget_today_circle)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = day.dayOfMonth.toString(),
+                                                    style = TextStyle(
+                                                        color = palette.todayNumberText,
+                                                        fontSize = 9.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        textAlign = TextAlign.Center
+                                                    ),
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        } else {
+                                            Text(
+                                                text = day.dayOfMonth.toString(),
+                                                style = TextStyle(
+                                                    color = when {
+                                                        !inCurrentMonth -> palette.textMuted
+                                                        redDay -> palette.holidayRed
+                                                        else -> palette.textPrimary
+                                                    },
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = if (inCurrentMonth) FontWeight.Bold else FontWeight.Normal,
+                                                    textAlign = TextAlign.Center
+                                                ),
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+
+                                    val visible = items.take(if (items.size > maxItems) maxItems - 1 else maxItems)
+                                    visible.forEach { item ->
+                                        val bgColor = if (item.isTask && item.isCompleted) {
+                                            palette.completedTaskBg
+                                        } else {
+                                            val c = opaqueColor(item.colorInt)
+                                            ColorProvider(day = c, night = c)
+                                        }
+                                        val fgColor = if (item.isTask && item.isCompleted) {
+                                            palette.completedTaskText
+                                        } else if (isDarkColor(item.colorInt)) {
+                                            WhiteText
+                                        } else {
+                                            DarkText
+                                        }
+                                        Box(
+                                            modifier = GlanceModifier
+                                                .fillMaxWidth()
+                                                .padding(bottom = 1.dp)
+                                        ) {
+                                            Box(
+                                                modifier = GlanceModifier
+                                                    .fillMaxWidth()
+                                                    .background(bgColor)
+                                                    .cornerRadius(2.dp)
+                                                    .padding(horizontal = 2.dp, vertical = 1.dp)
+                                                    .clickable(
+                                                        actionStartActivity(
+                                                            if (item.isTask) openTasksIntent else openCalendarIntent
+                                                        )
+                                                    )
+                                            ) {
+                                                Text(
+                                                    text = item.title,
+                                                    style = TextStyle(
+                                                        color = fgColor,
+                                                        fontSize = settings.fontScale.monthPillSp.sp,
+                                                        fontWeight = FontWeight.Medium
+                                                    ),
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    val remaining = items.size - visible.size
+                                    if (remaining > 0) {
+                                        Text(
+                                            text = "+$remaining",
+                                            style = TextStyle(
+                                                color = palette.textSecondary,
+                                                fontSize = 7.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                textAlign = TextAlign.Center
+                                            ),
+                                            maxLines = 1,
+                                            modifier = GlanceModifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TasksOnlyWidgetContent(
+    snapshot: WidgetSnapshot,
+    openConfigIntent: Intent,
+    openTasksIntent: Intent,
+    openNewTaskIntent: Intent
+) {
+    val settings = snapshot.settings
+    val palette = resolvePalette(settings)
+    val pendingCount = snapshot.panelTasks.count { !it.isCompleted }
+    val kindParams = actionParametersOf(WidgetActionParams.WIDGET_KIND to snapshot.widgetKindKey)
+
+    Column(
+        modifier = GlanceModifier
+            .fillMaxSize()
+            .background(palette.surfaceBg)
+            .cornerRadius(20.dp)
+    ) {
+        // Same header bar: gear opens settings, tasks button is highlighted and returns to Weekly/Monthly view
+        WidgetCalendarHeaderBar(
+            title = "Tarefas ($pendingCount)",
+            widgetKindKey = snapshot.widgetKindKey,
+            isTasksViewActive = true,
+            showNavArrows = false,
+            palette = palette,
+            openConfigIntent = openConfigIntent
+        )
+
+        // Filter strip + quick add + refresh
+        Row(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .background(palette.tasksHeaderBg)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = GlanceModifier
+                    .background(palette.filterBg)
+                    .cornerRadius(10.dp)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .clickable(actionRunCallback<CycleTaskFilterAction>(kindParams)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Filtro: ${WidgetStateKeys.taskFilterLabel(snapshot.taskFilter)} ▾",
+                    style = TextStyle(
+                        color = palette.filterText,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    maxLines = 1
+                )
+            }
+
+            Spacer(modifier = GlanceModifier.defaultWeight())
+
+            Box(
+                modifier = GlanceModifier
+                    .background(palette.overflowBg)
+                    .cornerRadius(8.dp)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .clickable(actionRunCallback<RefreshWidgetAction>(kindParams)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "↻",
+                    style = TextStyle(
+                        color = palette.textPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+            }
+
+            Spacer(modifier = GlanceModifier.width(6.dp))
+
+            Box(
+                modifier = GlanceModifier
+                    .background(palette.accentBg)
+                    .cornerRadius(8.dp)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .clickable(actionStartActivity(openNewTaskIntent)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "+ Nova",
+                    style = TextStyle(
+                        color = GridHeaderText,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+            }
+        }
+
+        if (settings.showHorizontalLines) {
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(palette.lineColor)
+            ) {}
+        }
+
+        TasksPanelList(
+            snapshot = snapshot,
+            palette = palette,
+            openTasksIntent = openTasksIntent,
+            openNewTaskIntent = openNewTaskIntent,
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .defaultWeight()
+                .background(palette.surfaceBg)
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
 internal fun WeekComboWidgetContent(
     snapshot: WidgetSnapshot,
+    openConfigIntent: Intent,
     openCalendarIntent: Intent,
     openTasksIntent: Intent,
     openNewTaskIntent: Intent,
     locale: Locale
 ) {
-    val days = (0L..6L).map { snapshot.weekStart.plusDays(it) }
-    val rangeTitle = formatWeekGridRange(snapshot.weekStart, snapshot.weekEnd, locale)
+    val settings = snapshot.settings
+    val palette = resolvePalette(settings)
+    val days = computeVisibleWeekDays(snapshot.weekStart, settings.showWeekends)
+    val isCompactWidth = LocalSize.current.width < 320.dp
+    val rangeTitle = formatWeekGridRange(days.first(), days.last(), locale, compact = isCompactWidth)
     val pendingCount = snapshot.panelTasks.count { !it.isCompleted }
+    val kindParams = actionParametersOf(WidgetActionParams.WIDGET_KIND to snapshot.widgetKindKey)
 
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(GridSurface)
+            .background(palette.surfaceBg)
             .cornerRadius(20.dp)
     ) {
-        // 1. Slate header bar
-        WeekGridHeaderBar(
-            rangeTitle = rangeTitle,
-            leftIconRes = R.drawable.ic_widget_refresh,
-            leftContentDesc = "Atualizar widget",
-            leftAction = actionRunCallback<RefreshWidgetAction>(),
-            openCalendarIntent = openCalendarIntent
+        // 1. Header bar with gear (settings), large < >, and tasks toggle button
+        WidgetCalendarHeaderBar(
+            title = rangeTitle,
+            widgetKindKey = snapshot.widgetKindKey,
+            isTasksViewActive = false,
+            showNavArrows = true,
+            palette = palette,
+            openConfigIntent = openConfigIntent
         )
 
         // 2. Weekday header row
-        WeekGridWeekdayRow(days = days, today = snapshot.today)
+        WeekGridWeekdayRow(
+            days = days,
+            today = snapshot.today,
+            palette = palette,
+            fontScale = settings.fontScale
+        )
 
-        // 3. Weekly grid table (events only; tasks appear interactively in the tab below)
+        // 3. Weekly grid table
         WeekGridTable(
             days = days,
             snapshot = snapshot,
-            slotRows = COMBO_GRID_SLOT_ROWS,
-            includeTasksInGrid = false,
-            showBottomBorder = true,
+            settings = settings,
+            palette = palette,
+            slotRows = settings.gridRows.coerceIn(2, 4),
+            includeTasksInGrid = settings.showTasksInGrid,
+            showBottomBorder = settings.showHorizontalLines,
             pillMaxLines = 1,
             openCalendarIntent = openCalendarIntent,
             openTasksIntent = openTasksIntent,
@@ -277,14 +632,13 @@ internal fun WeekComboWidgetContent(
         Row(
             modifier = GlanceModifier
                 .fillMaxWidth()
-                .background(TasksHeaderBg)
+                .background(palette.tasksHeaderBg)
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Active tab pill: TAREFAS + pending count
             Row(
                 modifier = GlanceModifier
-                    .background(TasksTabActiveBg)
+                    .background(palette.accentBg)
                     .cornerRadius(10.dp)
                     .padding(horizontal = 8.dp, vertical = 3.dp)
                     .clickable(actionStartActivity(openTasksIntent)),
@@ -311,19 +665,18 @@ internal fun WeekComboWidgetContent(
 
             Spacer(modifier = GlanceModifier.width(6.dp))
 
-            // Task filter toggle chip: Todas / Hoje / Semana
             Box(
                 modifier = GlanceModifier
-                    .background(TasksFilterBg)
+                    .background(palette.filterBg)
                     .cornerRadius(10.dp)
                     .padding(horizontal = 8.dp, vertical = 3.dp)
-                    .clickable(actionRunCallback<CycleTaskFilterAction>()),
+                    .clickable(actionRunCallback<CycleTaskFilterAction>(kindParams)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "${WidgetStateKeys.taskFilterLabel(snapshot.taskFilter)} ▾",
                     style = TextStyle(
-                        color = TasksFilterText,
+                        color = palette.filterText,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
                     ),
@@ -333,32 +686,33 @@ internal fun WeekComboWidgetContent(
 
             Spacer(modifier = GlanceModifier.defaultWeight())
 
-            // Mode switch shortcut (cycles Combo -> Hoje -> Lista -> Grade -> Combo)
             Box(
                 modifier = GlanceModifier
-                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                    .clickable(actionRunCallback<ToggleModeAction>()),
+                    .width(26.dp)
+                    .height(24.dp)
+                    .background(palette.overflowBg)
+                    .cornerRadius(7.dp)
+                    .clickable(actionRunCallback<RefreshWidgetAction>(kindParams)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "⇄",
+                    text = "↻",
                     style = TextStyle(
-                        color = GridTextSecondary,
-                        fontSize = 13.sp,
+                        color = palette.textPrimary,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
                 )
             }
 
-            Spacer(modifier = GlanceModifier.width(4.dp))
+            Spacer(modifier = GlanceModifier.width(5.dp))
 
-            // Quick add task button
             Box(
                 modifier = GlanceModifier
                     .width(24.dp)
                     .height(24.dp)
-                    .background(TasksTabActiveBg)
-                    .cornerRadius(8.dp)
+                    .background(palette.accentBg)
+                    .cornerRadius(7.dp)
                     .clickable(actionStartActivity(openNewTaskIntent)),
                 contentAlignment = Alignment.Center
             ) {
@@ -374,46 +728,61 @@ internal fun WeekComboWidgetContent(
         }
 
         // 5. Scrollable interactive tasks list
-        LazyColumn(
+        TasksPanelList(
+            snapshot = snapshot,
+            palette = palette,
+            openTasksIntent = openTasksIntent,
+            openNewTaskIntent = openNewTaskIntent,
             modifier = GlanceModifier
                 .fillMaxWidth()
                 .defaultWeight()
-                .background(GridSurface)
+                .background(palette.surfaceBg)
                 .padding(horizontal = 8.dp, vertical = 4.dp)
-        ) {
-            if (snapshot.panelTasks.isEmpty()) {
-                item {
-                    Box(
-                        modifier = GlanceModifier
-                            .fillMaxWidth()
-                            .padding(vertical = 10.dp)
-                            .clickable(actionStartActivity(openNewTaskIntent)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = when (snapshot.taskFilter) {
-                                WidgetStateKeys.TASK_FILTER_TODAY -> "Nenhuma tarefa para hoje. Toque em + para criar."
-                                WidgetStateKeys.TASK_FILTER_WEEK -> "Nenhuma tarefa nesta semana."
-                                else -> "Nenhuma tarefa cadastrada. Toque em + para criar."
-                            },
-                            style = TextStyle(
-                                color = GridTextSecondary,
-                                fontSize = 11.sp,
-                                textAlign = TextAlign.Center
-                            )
+        )
+    }
+}
+
+@Composable
+private fun TasksPanelList(
+    snapshot: WidgetSnapshot,
+    palette: ResolvedWidgetPalette,
+    openTasksIntent: Intent,
+    openNewTaskIntent: Intent,
+    modifier: GlanceModifier
+) {
+    LazyColumn(modifier = modifier) {
+        if (snapshot.panelTasks.isEmpty()) {
+            item {
+                Box(
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .padding(vertical = 10.dp)
+                        .clickable(actionStartActivity(openNewTaskIntent)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = when (snapshot.taskFilter) {
+                            WidgetStateKeys.TASK_FILTER_TODAY -> "Nenhuma tarefa para hoje. Toque em + para criar."
+                            WidgetStateKeys.TASK_FILTER_WEEK -> "Nenhuma tarefa nesta semana."
+                            else -> "Nenhuma tarefa cadastrada. Toque em + para criar."
+                        },
+                        style = TextStyle(
+                            color = palette.textSecondary,
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.Center
                         )
-                    }
+                    )
                 }
-            } else {
-                items(snapshot.panelTasks.take(15)) { task ->
-                    Box(modifier = GlanceModifier.fillMaxWidth().padding(bottom = 3.dp)) {
-                        WidgetTaskRow(
-                            task = task,
-                            openTasksIntent = openTasksIntent,
-                            showDueDate = true,
-                            today = snapshot.today
-                        )
-                    }
+            }
+        } else {
+            items(snapshot.panelTasks.take(20)) { task ->
+                Box(modifier = GlanceModifier.fillMaxWidth().padding(bottom = 3.dp)) {
+                    WidgetTaskRow(
+                        task = task,
+                        openTasksIntent = openTasksIntent,
+                        showDueDate = true,
+                        today = snapshot.today
+                    )
                 }
             }
         }
@@ -421,106 +790,132 @@ internal fun WeekComboWidgetContent(
 }
 
 @Composable
-private fun WeekGridHeaderBar(
-    rangeTitle: String,
-    leftIconRes: Int,
-    leftContentDesc: String,
-    leftAction: androidx.glance.action.Action,
-    openCalendarIntent: Intent
+private fun WidgetCalendarHeaderBar(
+    title: String,
+    widgetKindKey: String,
+    isTasksViewActive: Boolean,
+    showNavArrows: Boolean,
+    palette: ResolvedWidgetPalette,
+    openConfigIntent: Intent
 ) {
+    val kindParams = actionParametersOf(WidgetActionParams.WIDGET_KIND to widgetKindKey)
+
     Row(
         modifier = GlanceModifier
             .fillMaxWidth()
-            .height(36.dp)
-            .background(ImageProvider(R.drawable.widget_grid_header_bg))
-            .padding(horizontal = 8.dp),
+            .height(44.dp)
+            .background(palette.headerBg)
+            .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // Left: Gear icon opens full WidgetConfigActivity
         Box(
             modifier = GlanceModifier
-                .size(32.dp)
-                .clickable(leftAction),
+                .width(34.dp)
+                .height(38.dp)
+                .clickable(actionStartActivity(openConfigIntent)),
             contentAlignment = Alignment.Center
         ) {
             Image(
-                provider = ImageProvider(leftIconRes),
-                contentDescription = leftContentDesc,
-                modifier = GlanceModifier.size(19.dp)
+                provider = ImageProvider(R.drawable.ic_widget_settings),
+                contentDescription = "Configurações do widget",
+                modifier = GlanceModifier.size(21.dp)
             )
         }
 
+        // Center: Large navigation arrows + period title (or Tasks title)
         Row(
             modifier = GlanceModifier.defaultWeight(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                modifier = GlanceModifier
-                    .size(28.dp)
-                    .clickable(
-                        actionRunCallback<ShiftOffsetAction>(
-                            actionParametersOf(WidgetActionParams.OFFSET_DELTA to -1)
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    provider = ImageProvider(R.drawable.ic_widget_chevron_left),
-                    contentDescription = "Semana anterior",
-                    modifier = GlanceModifier.size(17.dp)
-                )
-            }
+            if (showNavArrows) {
+                Box(
+                    modifier = GlanceModifier
+                        .width(38.dp)
+                        .height(36.dp)
+                        .background(ImageProvider(R.drawable.widget_nav_btn_bg))
+                        .clickable(actionRunCallback<PrevPeriodAction>(kindParams)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        provider = ImageProvider(R.drawable.ic_widget_chevron_left),
+                        contentDescription = "Período anterior",
+                        modifier = GlanceModifier.size(23.dp)
+                    )
+                }
 
-            Box(
-                modifier = GlanceModifier
-                    .padding(horizontal = 4.dp)
-                    .clickable(
-                        actionRunCallback<ShiftOffsetAction>(
-                            actionParametersOf(WidgetActionParams.RESET_OFFSET to true)
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
+                Box(
+                    modifier = GlanceModifier
+                        .defaultWeight()
+                        .height(36.dp)
+                        .padding(horizontal = 4.dp)
+                        .clickable(actionRunCallback<ResetPeriodAction>(kindParams)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = title,
+                        style = TextStyle(
+                            color = GridHeaderText,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        ),
+                        maxLines = 1
+                    )
+                }
+
+                Box(
+                    modifier = GlanceModifier
+                        .width(38.dp)
+                        .height(36.dp)
+                        .background(ImageProvider(R.drawable.widget_nav_btn_bg))
+                        .clickable(actionRunCallback<NextPeriodAction>(kindParams)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        provider = ImageProvider(R.drawable.ic_widget_chevron_right),
+                        contentDescription = "Próximo período",
+                        modifier = GlanceModifier.size(23.dp)
+                    )
+                }
+            } else {
                 Text(
-                    text = rangeTitle,
+                    text = title,
                     style = TextStyle(
                         color = GridHeaderText,
-                        fontSize = 13.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center
                     ),
                     maxLines = 1
                 )
             }
-
-            Box(
-                modifier = GlanceModifier
-                    .size(28.dp)
-                    .clickable(
-                        actionRunCallback<ShiftOffsetAction>(
-                            actionParametersOf(WidgetActionParams.OFFSET_DELTA to 1)
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    provider = ImageProvider(R.drawable.ic_widget_chevron_right),
-                    contentDescription = "Próxima semana",
-                    modifier = GlanceModifier.size(17.dp)
-                )
-            }
         }
 
+        Spacer(modifier = GlanceModifier.width(4.dp))
+
+        // Right: Dedicated toggle button between Calendar view and Tasks view
         Box(
             modifier = GlanceModifier
-                .size(32.dp)
-                .clickable(actionStartActivity(openCalendarIntent)),
+                .width(36.dp)
+                .height(36.dp)
+                .background(
+                    ImageProvider(
+                        if (isTasksViewActive) R.drawable.widget_nav_active_bg
+                        else R.drawable.widget_nav_btn_bg
+                    )
+                )
+                .clickable(actionRunCallback<ToggleTasksViewAction>(kindParams)),
             contentAlignment = Alignment.Center
         ) {
             Image(
-                provider = ImageProvider(R.drawable.ic_widget_calendar),
-                contentDescription = "Abrir agenda",
-                modifier = GlanceModifier.size(19.dp)
+                provider = ImageProvider(
+                    if (isTasksViewActive) R.drawable.ic_widget_calendar
+                    else R.drawable.ic_widget_tasks
+                ),
+                contentDescription = if (isTasksViewActive) "Voltar para visão do calendário" else "Alternar para tarefas",
+                modifier = GlanceModifier.size(21.dp)
             )
         }
     }
@@ -529,12 +924,14 @@ private fun WeekGridHeaderBar(
 @Composable
 private fun WeekGridWeekdayRow(
     days: List<LocalDate>,
-    today: LocalDate
+    today: LocalDate,
+    palette: ResolvedWidgetPalette,
+    fontScale: WidgetFontScale
 ) {
     Row(
         modifier = GlanceModifier
             .fillMaxWidth()
-            .background(GridSurface)
+            .background(palette.surfaceBg)
             .padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -547,8 +944,8 @@ private fun WeekGridWeekdayRow(
                 Text(
                     text = weekdayAbbrevPt(day.dayOfWeek),
                     style = TextStyle(
-                        color = if (isToday) GridTodayWeekday else GridTextPrimary,
-                        fontSize = 9.5.sp,
+                        color = if (isToday) palette.todayWeekday else palette.textPrimary,
+                        fontSize = fontScale.weekdaySp.sp,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center
                     ),
@@ -560,18 +957,15 @@ private fun WeekGridWeekdayRow(
 }
 
 /**
- * Row-by-row 7-column calendar table so every horizontal divider aligns cleanly
- * across all 7 columns alongside continuous vertical dividers.
- *
- * Child counts stay strictly <= 10 per container for Jetpack Glance / RemoteViews:
- * - Outer Column: 1 (day numbers) + slotRows (<= 5) + optional 1 (bottom border) <= 7
- * - Each Row: 7 day cells
- * - Each day cell Row: optional 1dp vertical line + 1 content container <= 2
+ * Row-by-row calendar table (5 or 7 columns) so every horizontal divider aligns cleanly
+ * across all visible columns alongside continuous vertical dividers.
  */
 @Composable
 private fun WeekGridTable(
     days: List<LocalDate>,
     snapshot: WidgetSnapshot,
+    settings: WidgetSettings,
+    palette: ResolvedWidgetPalette,
     slotRows: Int,
     includeTasksInGrid: Boolean,
     showBottomBorder: Boolean,
@@ -590,15 +984,17 @@ private fun WeekGridTable(
         buildDayGridItems(eventsByDay[idx], dayTasks)
     }
 
-    Column(modifier = modifier.background(GridSurface)) {
-        // Day numbers row with top horizontal divider
+    Column(modifier = modifier.background(palette.surfaceBg)) {
+        // Day numbers row
         Column(modifier = GlanceModifier.fillMaxWidth()) {
-            Box(
-                modifier = GlanceModifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(GridLineColor)
-            ) {}
+            if (settings.showHorizontalLines) {
+                Box(
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(palette.lineColor)
+                ) {}
+            }
 
             Row(
                 modifier = GlanceModifier
@@ -615,12 +1011,12 @@ private fun WeekGridTable(
                             .defaultWeight()
                             .fillMaxHeight()
                     ) {
-                        if (index > 0) {
+                        if (index > 0 && settings.showVerticalLines) {
                             Box(
                                 modifier = GlanceModifier
                                     .width(1.dp)
                                     .fillMaxHeight()
-                                    .background(GridLineColor)
+                                    .background(palette.lineColor)
                             ) {}
                         }
                         Box(
@@ -641,8 +1037,8 @@ private fun WeekGridTable(
                                     Text(
                                         text = day.dayOfMonth.toString(),
                                         style = TextStyle(
-                                            color = GridTodayNumberText,
-                                            fontSize = 12.sp,
+                                            color = palette.todayNumberText,
+                                            fontSize = settings.fontScale.dayNumberSp.sp,
                                             fontWeight = FontWeight.Bold,
                                             textAlign = TextAlign.Center
                                         ),
@@ -653,8 +1049,8 @@ private fun WeekGridTable(
                                 Text(
                                     text = day.dayOfMonth.toString(),
                                     style = TextStyle(
-                                        color = if (redDay) GridHolidayRed else GridTextPrimary,
-                                        fontSize = 12.sp,
+                                        color = if (redDay) palette.holidayRed else palette.textPrimary,
+                                        fontSize = settings.fontScale.dayNumberSp.sp,
                                         fontWeight = FontWeight.Bold,
                                         textAlign = TextAlign.Center
                                     ),
@@ -668,18 +1064,21 @@ private fun WeekGridTable(
         }
 
         // Uniform event/task rows separated by full-width horizontal lines
-        for (rowIndex in 0 until slotRows) {
+        val safeRows = slotRows.coerceIn(2, 6)
+        for (rowIndex in 0 until safeRows) {
             Column(
                 modifier = GlanceModifier
                     .fillMaxWidth()
                     .defaultWeight()
             ) {
-                Box(
-                    modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(GridLineColor)
-                ) {}
+                if (settings.showHorizontalLines) {
+                    Box(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(palette.lineColor)
+                    ) {}
+                }
 
                 Row(
                     modifier = GlanceModifier
@@ -687,18 +1086,18 @@ private fun WeekGridTable(
                         .defaultWeight()
                 ) {
                     days.forEachIndexed { colIndex, _ ->
-                        val cell = resolveGridCell(itemsByDay[colIndex], rowIndex, slotRows)
+                        val cell = resolveGridCell(itemsByDay[colIndex], rowIndex, safeRows)
                         Row(
                             modifier = GlanceModifier
                                 .defaultWeight()
                                 .fillMaxHeight()
                         ) {
-                            if (colIndex > 0) {
+                            if (colIndex > 0 && settings.showVerticalLines) {
                                 Box(
                                     modifier = GlanceModifier
                                         .width(1.dp)
                                         .fillMaxHeight()
-                                        .background(GridLineColor)
+                                        .background(palette.lineColor)
                                 ) {}
                             }
                             Box(
@@ -713,13 +1112,13 @@ private fun WeekGridTable(
                                     is GridCellContent.Item -> {
                                         val item = cell.item
                                         val bgColor = if (item.isTask && item.isCompleted) {
-                                            CompletedTaskBg
+                                            palette.completedTaskBg
                                         } else {
                                             val c = opaqueColor(item.colorInt)
                                             ColorProvider(day = c, night = c)
                                         }
                                         val fgColor = if (item.isTask && item.isCompleted) {
-                                            CompletedTaskText
+                                            palette.completedTaskText
                                         } else if (isDarkColor(item.colorInt)) {
                                             WhiteText
                                         } else {
@@ -746,7 +1145,11 @@ private fun WeekGridTable(
                                                 text = label,
                                                 style = TextStyle(
                                                     color = fgColor,
-                                                    fontSize = if (pillMaxLines == 1) 8.5.sp else 9.sp,
+                                                    fontSize = if (pillMaxLines == 1) {
+                                                        (settings.fontScale.pillSp - 0.5f).sp
+                                                    } else {
+                                                        settings.fontScale.pillSp.sp
+                                                    },
                                                     fontWeight = FontWeight.Medium,
                                                     textDecoration = if (item.isTask && item.isCompleted) {
                                                         TextDecoration.LineThrough
@@ -762,7 +1165,7 @@ private fun WeekGridTable(
                                         Box(
                                             modifier = GlanceModifier
                                                 .fillMaxWidth()
-                                                .background(OverflowPillBg)
+                                                .background(palette.overflowBg)
                                                 .cornerRadius(4.dp)
                                                 .padding(horizontal = 3.dp, vertical = 1.dp)
                                                 .clickable(actionStartActivity(openCalendarIntent)),
@@ -771,7 +1174,7 @@ private fun WeekGridTable(
                                             Text(
                                                 text = "+${cell.count}",
                                                 style = TextStyle(
-                                                    color = GridTextSecondary,
+                                                    color = palette.textSecondary,
                                                     fontSize = 8.5.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     textAlign = TextAlign.Center
@@ -785,7 +1188,7 @@ private fun WeekGridTable(
                                             Text(
                                                 text = "Agenda",
                                                 style = TextStyle(
-                                                    color = GridTodayWeekday,
+                                                    color = palette.todayWeekday,
                                                     fontSize = 8.sp,
                                                     fontWeight = FontWeight.Bold
                                                 ),
@@ -806,7 +1209,7 @@ private fun WeekGridTable(
                 modifier = GlanceModifier
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(GridLineColor)
+                    .background(palette.lineColor)
             ) {}
         }
     }

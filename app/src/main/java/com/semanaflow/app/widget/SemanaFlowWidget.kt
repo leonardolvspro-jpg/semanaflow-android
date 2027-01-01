@@ -1,6 +1,9 @@
 package com.semanaflow.app.widget
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -11,6 +14,8 @@ import androidx.glance.GlanceModifier
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
@@ -36,7 +41,6 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextDecoration
 import androidx.glance.text.TextStyle
-import android.content.Intent
 import com.semanaflow.app.MainActivity
 import com.semanaflow.app.SemanaFlowApp
 import com.semanaflow.app.data.model.CalendarEvent
@@ -44,10 +48,9 @@ import com.semanaflow.app.data.model.TaskEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
-import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
 private val BgSurface = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF161C27))
@@ -62,17 +65,22 @@ private val CheckBorder = ColorProvider(day = Color(0xFF94A3B8), night = Color(0
 private val DividerColor = ColorProvider(day = Color(0xFFE2E8F0), night = Color(0xFF2D3748))
 
 open class SemanaFlowWidget(
-    private val defaultMode: String = WidgetStateKeys.MODE_TODAY
+    private val defaultMode: String = WidgetStateKeys.MODE_TODAY,
+    private val widgetKindKey: String = WidgetKind.MAIN.key
 ) : GlanceAppWidget() {
 
     override val stateDefinition: GlanceStateDefinition<Preferences> = PreferencesGlanceStateDefinition
+    override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val prefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
-        val mode = prefs[WidgetStateKeys.MODE] ?: defaultMode
+        val settings = WidgetStateKeys.readSettings(prefs, defaultMode)
+        val mode = settings.mode
         val offset = prefs[WidgetStateKeys.OFFSET] ?: 0
         val taskFilter = prefs[WidgetStateKeys.TASK_FILTER] ?: WidgetStateKeys.TASK_FILTER_ALL
-        val isWeekView = WidgetStateKeys.isWeekMode(mode)
+        val appWidgetId = runCatching {
+            GlanceAppWidgetManager(context).getAppWidgetId(id)
+        }.getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)
 
         val app = context.applicationContext as SemanaFlowApp
         val today = LocalDate.now()
@@ -80,30 +88,44 @@ open class SemanaFlowWidget(
             val selectedIds = app.preferences.selectedCalendarIds.first()
             val hasCalPerm = app.calendarRepository.hasReadPermission()
             val targetDate = today.plusDays(offset.toLong())
-            val weekStart = today.plusWeeks(offset.toLong())
-                .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            val weekStart = computeWeekStart(
+                referenceDate = today,
+                weekOffset = offset,
+                startOnSunday = settings.startOnSunday,
+                showWeekends = settings.showWeekends
+            )
             val weekEnd = weekStart.plusDays(6)
+            val targetMonth = YearMonth.from(today.withDayOfMonth(1).plusMonths(offset.toLong()))
 
-            val queryStart = if (isWeekView) weekStart else targetDate
-            val queryEnd = if (isWeekView) weekEnd else targetDate
+            val (queryStart, queryEnd) = when {
+                WidgetStateKeys.isMonthMode(mode) -> {
+                    val monthWeeks = computeMonthWeeks(targetMonth, settings.startOnSunday, settings.showWeekends)
+                    monthWeeks.first().first() to monthWeeks.last().last()
+                }
+                WidgetStateKeys.isWeekMode(mode) -> weekStart to weekEnd
+                else -> targetDate to targetDate
+            }
 
-            val events = if (hasCalPerm) {
+            val events = if (hasCalPerm && mode != WidgetStateKeys.MODE_TASKS_ONLY) {
                 app.calendarRepository.getEvents(queryStart, queryEnd, selectedIds)
             } else {
                 emptyList()
             }
 
             val allTasks = app.taskRepository.getAll()
-            val relevantTasks = if (isWeekView) {
-                allTasks.filter { task ->
-                    val d = task.dueDateOrNull()
-                    d != null && !d.isBefore(weekStart) && !d.isAfter(weekEnd)
+            val relevantTasks = when {
+                WidgetStateKeys.isMonthMode(mode) || WidgetStateKeys.isWeekMode(mode) -> {
+                    allTasks.filter { task ->
+                        val d = task.dueDateOrNull()
+                        d != null && !d.isBefore(queryStart) && !d.isAfter(queryEnd)
+                    }
                 }
-            } else {
-                val forDay = allTasks.filter { it.dueDateOrNull() == targetDate }
-                val overdue = if (offset == 0) allTasks.filter { it.isOverdue(today) } else emptyList()
-                val undated = if (offset == 0) allTasks.filter { !it.isCompleted && it.dueDateIso == null } else emptyList()
-                (overdue + forDay + undated).distinctBy { it.id }
+                else -> {
+                    val forDay = allTasks.filter { it.dueDateOrNull() == targetDate }
+                    val overdue = if (offset == 0) allTasks.filter { it.isOverdue(today) } else emptyList()
+                    val undated = if (offset == 0) allTasks.filter { !it.isCompleted && it.dueDateIso == null } else emptyList()
+                    (overdue + forDay + undated).distinctBy { it.id }
+                }
             }
 
             val panelTasks = filterTasksForPanel(
@@ -115,11 +137,15 @@ open class SemanaFlowWidget(
             )
 
             WidgetSnapshot(
+                appWidgetId = appWidgetId,
+                widgetKindKey = widgetKindKey,
+                settings = settings,
                 mode = mode,
                 offset = offset,
                 taskFilter = taskFilter,
                 today = today,
                 targetDate = targetDate,
+                targetMonth = targetMonth,
                 weekStart = weekStart,
                 weekEnd = weekEnd,
                 hasCalendarPermission = hasCalPerm,
@@ -140,11 +166,15 @@ open class SemanaFlowWidget(
 }
 
 internal data class WidgetSnapshot(
+    val appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
+    val widgetKindKey: String = WidgetKind.MAIN.key,
+    val settings: WidgetSettings = WidgetSettings(),
     val mode: String,
     val offset: Int,
     val taskFilter: String = WidgetStateKeys.TASK_FILTER_ALL,
     val today: LocalDate,
     val targetDate: LocalDate,
+    val targetMonth: YearMonth = YearMonth.from(today),
     val weekStart: LocalDate,
     val weekEnd: LocalDate,
     val hasCalendarPermission: Boolean,
@@ -159,6 +189,12 @@ private fun WidgetContent(context: Context, snapshot: WidgetSnapshot) {
     val dayFmt = DateTimeFormatter.ofPattern("EEE, d MMM", ptBr)
     val shortDayFmt = DateTimeFormatter.ofPattern("d MMM", ptBr)
 
+    val openConfigIntent = Intent(context, WidgetConfigActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        data = Uri.parse("semanaflow://widget-config/${snapshot.appWidgetId}/${snapshot.widgetKindKey}")
+        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, snapshot.appWidgetId)
+        putExtra(WidgetConfigActivity.EXTRA_WIDGET_KIND, snapshot.widgetKindKey)
+    }
     val openCalendarIntent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         putExtra(MainActivity.EXTRA_START_TAB, MainActivity.TAB_CALENDAR)
@@ -177,6 +213,17 @@ private fun WidgetContent(context: Context, snapshot: WidgetSnapshot) {
         WidgetStateKeys.MODE_WEEK_GRID -> {
             WeekGridWidgetContent(
                 snapshot = snapshot,
+                openConfigIntent = openConfigIntent,
+                openCalendarIntent = openCalendarIntent,
+                openTasksIntent = openTasksIntent,
+                locale = ptBr
+            )
+            return
+        }
+        WidgetStateKeys.MODE_MONTH_GRID -> {
+            MonthGridWidgetContent(
+                snapshot = snapshot,
+                openConfigIntent = openConfigIntent,
                 openCalendarIntent = openCalendarIntent,
                 openTasksIntent = openTasksIntent,
                 locale = ptBr
@@ -186,10 +233,20 @@ private fun WidgetContent(context: Context, snapshot: WidgetSnapshot) {
         WidgetStateKeys.MODE_WEEK_COMBO -> {
             WeekComboWidgetContent(
                 snapshot = snapshot,
+                openConfigIntent = openConfigIntent,
                 openCalendarIntent = openCalendarIntent,
                 openTasksIntent = openTasksIntent,
                 openNewTaskIntent = openNewTaskIntent,
                 locale = ptBr
+            )
+            return
+        }
+        WidgetStateKeys.MODE_TASKS_ONLY -> {
+            TasksOnlyWidgetContent(
+                snapshot = snapshot,
+                openConfigIntent = openConfigIntent,
+                openTasksIntent = openTasksIntent,
+                openNewTaskIntent = openNewTaskIntent
             )
             return
         }
@@ -242,20 +299,24 @@ private fun WidgetContent(context: Context, snapshot: WidgetSnapshot) {
                 )
             }
 
+            val kindParams = actionParametersOf(WidgetActionParams.WIDGET_KIND to snapshot.widgetKindKey)
+
             // Mode toggle pill
             Box(
                 modifier = GlanceModifier
                     .background(PillSurface)
                     .cornerRadius(12.dp)
                     .padding(horizontal = 9.dp, vertical = 5.dp)
-                    .clickable(actionRunCallback<ToggleModeAction>()),
+                    .clickable(actionRunCallback<ToggleModeAction>(kindParams)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = when (snapshot.mode) {
                         WidgetStateKeys.MODE_WEEK -> "Lista ⇄"
                         WidgetStateKeys.MODE_WEEK_GRID -> "Grade ⇄"
+                        WidgetStateKeys.MODE_MONTH_GRID -> "Mês ⇄"
                         WidgetStateKeys.MODE_WEEK_COMBO -> "Combo ⇄"
+                        WidgetStateKeys.MODE_TASKS_ONLY -> "Tarefas ⇄"
                         else -> "Hoje ⇄"
                     },
                     style = TextStyle(
@@ -266,7 +327,29 @@ private fun WidgetContent(context: Context, snapshot: WidgetSnapshot) {
                 )
             }
 
-            Spacer(modifier = GlanceModifier.width(6.dp))
+            Spacer(modifier = GlanceModifier.width(5.dp))
+
+            // Widget settings button
+            Box(
+                modifier = GlanceModifier
+                    .width(30.dp)
+                    .height(30.dp)
+                    .background(CardSurface)
+                    .cornerRadius(10.dp)
+                    .clickable(actionStartActivity(openConfigIntent)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "⚙",
+                    style = TextStyle(
+                        color = TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+            }
+
+            Spacer(modifier = GlanceModifier.width(5.dp))
 
             // Quick add task button
             Box(
@@ -291,6 +374,8 @@ private fun WidgetContent(context: Context, snapshot: WidgetSnapshot) {
 
         Spacer(modifier = GlanceModifier.height(8.dp))
 
+        val navParams = actionParametersOf(WidgetActionParams.WIDGET_KIND to snapshot.widgetKindKey)
+
         // Navigation strip: <  Hoje  >  ↻
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
@@ -298,21 +383,16 @@ private fun WidgetContent(context: Context, snapshot: WidgetSnapshot) {
         ) {
             NavPill(
                 label = "‹",
-                onClick = actionRunCallback<ShiftOffsetAction>(
-                    actionParametersOf(WidgetActionParams.OFFSET_DELTA to -1)
-                )
+                onClick = actionRunCallback<PrevPeriodAction>(navParams)
             )
             Spacer(modifier = GlanceModifier.width(6.dp))
             Box(
                 modifier = GlanceModifier
+                    .height(32.dp)
                     .background(if (snapshot.offset == 0) PillSurface else CardSurface)
                     .cornerRadius(10.dp)
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                    .clickable(
-                        actionRunCallback<ShiftOffsetAction>(
-                            actionParametersOf(WidgetActionParams.RESET_OFFSET to true)
-                        )
-                    ),
+                    .padding(horizontal = 10.dp)
+                    .clickable(actionRunCallback<ResetPeriodAction>(navParams)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -327,9 +407,7 @@ private fun WidgetContent(context: Context, snapshot: WidgetSnapshot) {
             Spacer(modifier = GlanceModifier.width(6.dp))
             NavPill(
                 label = "›",
-                onClick = actionRunCallback<ShiftOffsetAction>(
-                    actionParametersOf(WidgetActionParams.OFFSET_DELTA to 1)
-                )
+                onClick = actionRunCallback<NextPeriodAction>(navParams)
             )
             Spacer(modifier = GlanceModifier.defaultWeight())
             Text(
@@ -339,15 +417,16 @@ private fun WidgetContent(context: Context, snapshot: WidgetSnapshot) {
             Spacer(modifier = GlanceModifier.width(6.dp))
             Box(
                 modifier = GlanceModifier
+                    .width(30.dp)
+                    .height(30.dp)
                     .background(CardSurface)
                     .cornerRadius(8.dp)
-                    .padding(horizontal = 6.dp, vertical = 3.dp)
-                    .clickable(actionRunCallback<RefreshWidgetAction>()),
+                    .clickable(actionRunCallback<RefreshWidgetAction>(navParams)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "↻",
-                    style = TextStyle(color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    style = TextStyle(color = TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 )
             }
         }
@@ -371,10 +450,10 @@ private fun NavPill(
 ) {
     Box(
         modifier = GlanceModifier
-            .width(26.dp)
-            .height(24.dp)
+            .width(36.dp)
+            .height(32.dp)
             .background(CardSurface)
-            .cornerRadius(8.dp)
+            .cornerRadius(9.dp)
             .clickable(onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -382,7 +461,7 @@ private fun NavPill(
             text = label,
             style = TextStyle(
                 color = TextPrimary,
-                fontSize = 15.sp,
+                fontSize = 19.sp,
                 fontWeight = FontWeight.Bold
             )
         )
